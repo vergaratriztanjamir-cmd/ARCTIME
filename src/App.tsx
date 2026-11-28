@@ -9,9 +9,18 @@ import {
   Trophy,
   RotateCcw,
   X,
+  Trash2,
 } from "lucide-react";
 
 type TimerPhase = "idle" | "holding" | "ready" | "running";
+
+type Solve = {
+  id: string;
+  timeMs: number;
+  timestamp: number;
+};
+
+const SOLVES_KEY = "arctime-solves";
 
 function formatTime(milliseconds: number) {
   const totalSeconds = milliseconds / 1000;
@@ -37,6 +46,47 @@ function readSetting(key: string, fallback: number) {
   }
 }
 
+function readSolves(): Solve[] {
+  try {
+    const saved = localStorage.getItem(SOLVES_KEY);
+
+    if (!saved) return [];
+
+    const parsed: unknown = JSON.parse(saved);
+
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed.filter(
+      (solve): solve is Solve =>
+        solve !== null &&
+        typeof solve === "object" &&
+        typeof solve.id === "string" &&
+        typeof solve.timeMs === "number" &&
+        Number.isFinite(solve.timeMs) &&
+        solve.timeMs >= 0 &&
+        typeof solve.timestamp === "number"
+    );
+  } catch {
+    return [];
+  }
+}
+
+function calculateAverage(solves: Solve[], count: number) {
+  if (solves.length < count) return null;
+
+  const recent = solves
+    .slice(0, count)
+    .map((solve) => solve.timeMs)
+    .sort((a, b) => a - b);
+
+  const middle = recent.slice(1, -1);
+  const average =
+    middle.reduce((total, time) => total + time, 0) /
+    middle.length;
+
+  return average;
+}
+
 function App() {
   const [elapsed, setElapsed] = useState(0);
   const [phase, setPhaseState] = useState<TimerPhase>("idle");
@@ -49,6 +99,8 @@ function App() {
   const [buttonHeight, setButtonHeight] = useState(() =>
     readSetting("arctime-button-height", 100)
   );
+
+  const [solves, setSolves] = useState<Solve[]>(readSolves);
 
   const phaseRef = useRef<TimerPhase>("idle");
   const startedAt = useRef(0);
@@ -77,7 +129,20 @@ function App() {
   const stopTimer = () => {
     if (phaseRef.current !== "running") return;
 
-    setElapsed(performance.now() - startedAt.current);
+    const finalTime = performance.now() - startedAt.current;
+    const timestamp = Date.now();
+
+    setElapsed(finalTime);
+
+    setSolves((current) => [
+      {
+        id: `${timestamp}-${Math.random()}`,
+        timeMs: finalTime,
+        timestamp,
+      },
+      ...current,
+    ]);
+
     setPhase("idle");
   };
 
@@ -123,6 +188,24 @@ function App() {
     clearHold();
     setPhase("idle");
     setElapsed(0);
+  };
+
+  const deleteSolve = (id: string) => {
+    setSolves((current) =>
+      current.filter((solve) => solve.id !== id)
+    );
+  };
+
+  const clearSession = () => {
+    if (solves.length === 0) return;
+
+    const confirmed = window.confirm(
+      "Delete all solves in this session? This cannot be undone."
+    );
+
+    if (confirmed) {
+      setSolves([]);
+    }
   };
 
   useEffect(() => {
@@ -177,9 +260,27 @@ function App() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("arctime-button-width", String(buttonWidth));
-    localStorage.setItem("arctime-button-height", String(buttonHeight));
+    try {
+      localStorage.setItem(
+        "arctime-button-width",
+        String(buttonWidth)
+      );
+      localStorage.setItem(
+        "arctime-button-height",
+        String(buttonHeight)
+      );
+    } catch {
+      // Settings remain usable if local storage is unavailable.
+    }
   }, [buttonWidth, buttonHeight]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SOLVES_KEY, JSON.stringify(solves));
+    } catch {
+      // The timer can still operate if storage is unavailable.
+    }
+  }, [solves]);
 
   const buttonLabel = {
     idle: "HOLD TO START",
@@ -187,6 +288,14 @@ function App() {
     ready: "RELEASE TO START",
     running: "TAP TO STOP",
   }[phase];
+
+  const bestSolve =
+    solves.length > 0
+      ? Math.min(...solves.map((solve) => solve.timeMs))
+      : null;
+
+  const ao5 = calculateAverage(solves, 5);
+  const ao12 = calculateAverage(solves, 12);
 
   return (
     <main className="app-shell">
@@ -216,6 +325,7 @@ function App() {
               <span className="eyebrow">PERSONALIZATION</span>
               <h3>Timer Button Settings</h3>
             </div>
+
             <button
               className="icon-button"
               type="button"
@@ -230,6 +340,7 @@ function App() {
             <span>
               Button width <strong>{buttonWidth}%</strong>
             </span>
+
             <input
               type="range"
               min="50"
@@ -246,6 +357,7 @@ function App() {
             <span>
               Button height <strong>{buttonHeight}px</strong>
             </span>
+
             <input
               type="range"
               min="64"
@@ -291,6 +403,7 @@ function App() {
             <Timer size={16} />
             {phase === "running" ? "TIMER RUNNING" : "CURRENT TIME"}
           </span>
+
           <span className="timer-status">
             {phase === "ready"
               ? "READY!"
@@ -302,7 +415,11 @@ function App() {
           </span>
         </div>
 
-        <div className={`timer-display ${phase === "running" ? "is-running" : ""}`}>
+        <div
+          className={`timer-display ${
+            phase === "running" ? "is-running" : ""
+          }`}
+        >
           {formatTime(elapsed)}
         </div>
 
@@ -322,7 +439,9 @@ function App() {
             }}
             onPointerDown={(event) => {
               event.preventDefault();
-              event.currentTarget.setPointerCapture(event.pointerId);
+              event.currentTarget.setPointerCapture(
+                event.pointerId
+              );
               beginHold();
             }}
             onPointerUp={finishHold}
@@ -380,25 +499,42 @@ function App() {
             <span className="eyebrow">YOUR PERFORMANCE</span>
             <h3>Statistics</h3>
           </div>
+
           <BarChart3 size={21} />
         </div>
 
         <div className="stats-grid">
-          {["AO5", "AO12", "BEST", "SOLVES"].map((item) => (
-            <div className="stat-card" key={item}>
-              <span>{item}</span>
-              <strong>{item === "SOLVES" ? "0" : "--"}</strong>
-              <small>
-                {item === "SOLVES"
-                  ? "Total recorded"
-                  : item === "BEST"
-                    ? "Personal best"
-                    : item === "AO5"
-                      ? "Average of 5"
-                      : "Average of 12"}
-              </small>
-            </div>
-          ))}
+          <div className="stat-card">
+            <span>AO5</span>
+            <strong>
+              {ao5 === null ? "--" : formatTime(ao5)}
+            </strong>
+            <small>Average of 5</small>
+          </div>
+
+          <div className="stat-card">
+            <span>AO12</span>
+            <strong>
+              {ao12 === null ? "--" : formatTime(ao12)}
+            </strong>
+            <small>Average of 12</small>
+          </div>
+
+          <div className="stat-card">
+            <span>BEST</span>
+            <strong>
+              {bestSolve === null
+                ? "--"
+                : formatTime(bestSolve)}
+            </strong>
+            <small>Personal best</small>
+          </div>
+
+          <div className="stat-card">
+            <span>SOLVES</span>
+            <strong>{solves.length}</strong>
+            <small>Total recorded</small>
+          </div>
         </div>
       </section>
 
@@ -408,19 +544,124 @@ function App() {
             <span className="eyebrow">SESSION</span>
             <h3>Recent solves</h3>
           </div>
+
           <History size={21} />
         </div>
 
-        <div className="empty-history">
-          <Trophy size={30} />
-          <strong>No solves yet</strong>
-          <span>Your completed solves will appear here.</span>
-        </div>
+        {solves.length === 0 ? (
+          <div className="empty-history">
+            <Trophy size={30} />
+            <strong>No solves yet</strong>
+            <span>
+              Your completed solves will appear here.
+            </span>
+          </div>
+        ) : (
+          <>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                marginBottom: "12px",
+              }}
+            >
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={clearSession}
+              >
+                <Trash2 size={15} />
+                Clear session
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "9px",
+              }}
+            >
+              {solves.map((solve, index) => (
+                <div
+                  key={solve.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                    padding: "14px",
+                    border: "1px solid var(--border)",
+                    borderRadius: "15px",
+                    background: "var(--surface)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "14px",
+                      minWidth: 0,
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: "var(--muted)",
+                        fontSize: "12px",
+                        minWidth: "22px",
+                      }}
+                    >
+                      #{solves.length - index}
+                    </span>
+
+                    <div>
+                      <strong
+                        style={{
+                          display: "block",
+                          fontSize: "18px",
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {formatTime(solve.timeMs)}
+                      </strong>
+
+                      <small
+                        style={{
+                          display: "block",
+                          marginTop: "4px",
+                          color: "var(--muted)",
+                          fontSize: "10px",
+                        }}
+                      >
+                        {new Date(
+                          solve.timestamp
+                        ).toLocaleString()}
+                      </small>
+                    </div>
+                  </div>
+
+                  <button
+                    className="icon-button"
+                    type="button"
+                    aria-label={`Delete solve ${index + 1}`}
+                    onClick={() => deleteSolve(solve.id)}
+                    style={{
+                      flexShrink: 0,
+                      color: "#ff9066",
+                    }}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </section>
 
       <footer className="app-footer">
         <span>❄ ARCTIME</span>
-        <span>VERSION 0.1.0</span>
+        <span>VERSION 0.2.0</span>
       </footer>
     </main>
   );
