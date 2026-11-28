@@ -49,22 +49,20 @@ function readSetting(key: string, fallback: number) {
 function readSolves(): Solve[] {
   try {
     const saved = localStorage.getItem(SOLVES_KEY);
-
     if (!saved) return [];
 
     const parsed: unknown = JSON.parse(saved);
-
     if (!Array.isArray(parsed)) return [];
 
     return parsed.filter(
-      (solve): solve is Solve =>
-        solve !== null &&
-        typeof solve === "object" &&
-        typeof solve.id === "string" &&
-        typeof solve.timeMs === "number" &&
-        Number.isFinite(solve.timeMs) &&
-        solve.timeMs >= 0 &&
-        typeof solve.timestamp === "number"
+      (item): item is Solve =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof item.id === "string" &&
+        typeof item.timeMs === "number" &&
+        Number.isFinite(item.timeMs) &&
+        item.timeMs > 0 &&
+        typeof item.timestamp === "number"
     );
   } catch {
     return [];
@@ -74,15 +72,11 @@ function readSolves(): Solve[] {
 function calculateAverage(solves: Solve[], count: number) {
   if (solves.length < count) return null;
 
-  const recent = solves
-    .slice(0, count)
-    .map((solve) => solve.timeMs)
-    .sort((a, b) => a - b);
+  const recent = solves.slice(0, count);
+  const times = recent.map((solve) => solve.timeMs).sort((a, b) => a - b);
 
-  const middle = recent.slice(1, -1);
-  const average =
-    middle.reduce((total, time) => total + time, 0) /
-    middle.length;
+  const middle = times.slice(1, -1);
+  const average = middle.reduce((sum, time) => sum + time, 0) / middle.length;
 
   return average;
 }
@@ -91,6 +85,7 @@ function App() {
   const [elapsed, setElapsed] = useState(0);
   const [phase, setPhaseState] = useState<TimerPhase>("idle");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [solves, setSolves] = useState<Solve[]>(readSolves);
 
   const [buttonWidth, setButtonWidth] = useState(() =>
     readSetting("arctime-button-width", 100)
@@ -99,8 +94,6 @@ function App() {
   const [buttonHeight, setButtonHeight] = useState(() =>
     readSetting("arctime-button-height", 100)
   );
-
-  const [solves, setSolves] = useState<Solve[]>(readSolves);
 
   const phaseRef = useRef<TimerPhase>("idle");
   const startedAt = useRef(0);
@@ -136,7 +129,7 @@ function App() {
 
     setSolves((current) => [
       {
-        id: `${timestamp}-${Math.random()}`,
+        id: `${timestamp}-${Math.random().toString(36).slice(2)}`,
         timeMs: finalTime,
         timestamp,
       },
@@ -200,7 +193,7 @@ function App() {
     if (solves.length === 0) return;
 
     const confirmed = window.confirm(
-      "Delete all solves in this session? This cannot be undone."
+      "Delete all recorded solves? This cannot be undone."
     );
 
     if (confirmed) {
@@ -245,6 +238,7 @@ function App() {
 
     const handleKeyUp = (event: KeyboardEvent) => {
       if (event.code !== "Space") return;
+
       event.preventDefault();
       finishHold();
     };
@@ -261,26 +255,28 @@ function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(
-        "arctime-button-width",
-        String(buttonWidth)
-      );
-      localStorage.setItem(
-        "arctime-button-height",
-        String(buttonHeight)
-      );
+      localStorage.setItem(SOLVES_KEY, JSON.stringify(solves));
     } catch {
-      // Settings remain usable if local storage is unavailable.
+      console.error("ARCTIME could not save solves.");
     }
-  }, [buttonWidth, buttonHeight]);
+  }, [solves]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(SOLVES_KEY, JSON.stringify(solves));
+      localStorage.setItem("arctime-button-width", String(buttonWidth));
+      localStorage.setItem("arctime-button-height", String(buttonHeight));
     } catch {
-      // The timer can still operate if storage is unavailable.
+      console.error("ARCTIME could not save timer settings.");
     }
-  }, [solves]);
+  }, [buttonWidth, buttonHeight]);
+
+  const bestTime =
+    solves.length > 0
+      ? Math.min(...solves.map((solve) => solve.timeMs))
+      : null;
+
+  const ao5 = calculateAverage(solves, 5);
+  const ao12 = calculateAverage(solves, 12);
 
   const buttonLabel = {
     idle: "HOLD TO START",
@@ -288,14 +284,6 @@ function App() {
     ready: "RELEASE TO START",
     running: "TAP TO STOP",
   }[phase];
-
-  const bestSolve =
-    solves.length > 0
-      ? Math.min(...solves.map((solve) => solve.timeMs))
-      : null;
-
-  const ao5 = calculateAverage(solves, 5);
-  const ao12 = calculateAverage(solves, 12);
 
   return (
     <main className="app-shell">
@@ -340,7 +328,6 @@ function App() {
             <span>
               Button width <strong>{buttonWidth}%</strong>
             </span>
-
             <input
               type="range"
               min="50"
@@ -357,7 +344,6 @@ function App() {
             <span>
               Button height <strong>{buttonHeight}px</strong>
             </span>
-
             <input
               type="range"
               min="64"
@@ -439,9 +425,7 @@ function App() {
             }}
             onPointerDown={(event) => {
               event.preventDefault();
-              event.currentTarget.setPointerCapture(
-                event.pointerId
-              );
+              event.currentTarget.setPointerCapture(event.pointerId);
               beginHold();
             }}
             onPointerUp={finishHold}
@@ -499,42 +483,38 @@ function App() {
             <span className="eyebrow">YOUR PERFORMANCE</span>
             <h3>Statistics</h3>
           </div>
-
           <BarChart3 size={21} />
         </div>
 
         <div className="stats-grid">
-          <div className="stat-card">
-            <span>AO5</span>
-            <strong>
-              {ao5 === null ? "--" : formatTime(ao5)}
-            </strong>
-            <small>Average of 5</small>
-          </div>
-
-          <div className="stat-card">
-            <span>AO12</span>
-            <strong>
-              {ao12 === null ? "--" : formatTime(ao12)}
-            </strong>
-            <small>Average of 12</small>
-          </div>
-
-          <div className="stat-card">
-            <span>BEST</span>
-            <strong>
-              {bestSolve === null
-                ? "--"
-                : formatTime(bestSolve)}
-            </strong>
-            <small>Personal best</small>
-          </div>
-
-          <div className="stat-card">
-            <span>SOLVES</span>
-            <strong>{solves.length}</strong>
-            <small>Total recorded</small>
-          </div>
+          {[
+            {
+              label: "AO5",
+              value: ao5 === null ? "--" : formatTime(ao5),
+              description: "Average of 5",
+            },
+            {
+              label: "AO12",
+              value: ao12 === null ? "--" : formatTime(ao12),
+              description: "Average of 12",
+            },
+            {
+              label: "BEST",
+              value: bestTime === null ? "--" : formatTime(bestTime),
+              description: "Personal best",
+            },
+            {
+              label: "SOLVES",
+              value: String(solves.length),
+              description: "Total recorded",
+            },
+          ].map((item) => (
+            <div className="stat-card" key={item.label}>
+              <span>{item.label}</span>
+              <strong>{item.value}</strong>
+              <small>{item.description}</small>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -545,117 +525,54 @@ function App() {
             <h3>Recent solves</h3>
           </div>
 
-          <History size={21} />
+          <div className="history-actions">
+            <History size={21} />
+
+            {solves.length > 0 && (
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="Clear all solves"
+                onClick={clearSession}
+              >
+                <Trash2 size={18} />
+              </button>
+            )}
+          </div>
         </div>
 
         {solves.length === 0 ? (
           <div className="empty-history">
             <Trophy size={30} />
             <strong>No solves yet</strong>
-            <span>
-              Your completed solves will appear here.
-            </span>
+            <span>Your completed solves will appear here.</span>
           </div>
         ) : (
-          <>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                marginBottom: "12px",
-              }}
-            >
-              <button
-                className="secondary-button"
-                type="button"
-                onClick={clearSession}
-              >
-                <Trash2 size={15} />
-                Clear session
-              </button>
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "9px",
-              }}
-            >
-              {solves.map((solve, index) => (
-                <div
-                  key={solve.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "12px",
-                    padding: "14px",
-                    border: "1px solid var(--border)",
-                    borderRadius: "15px",
-                    background: "var(--surface)",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "14px",
-                      minWidth: 0,
-                    }}
-                  >
-                    <span
-                      style={{
-                        color: "var(--muted)",
-                        fontSize: "12px",
-                        minWidth: "22px",
-                      }}
-                    >
-                      #{solves.length - index}
-                    </span>
-
-                    <div>
-                      <strong
-                        style={{
-                          display: "block",
-                          fontSize: "18px",
-                          fontVariantNumeric: "tabular-nums",
-                        }}
-                      >
-                        {formatTime(solve.timeMs)}
-                      </strong>
-
-                      <small
-                        style={{
-                          display: "block",
-                          marginTop: "4px",
-                          color: "var(--muted)",
-                          fontSize: "10px",
-                        }}
-                      >
-                        {new Date(
-                          solve.timestamp
-                        ).toLocaleString()}
-                      </small>
-                    </div>
-                  </div>
-
-                  <button
-                    className="icon-button"
-                    type="button"
-                    aria-label={`Delete solve ${index + 1}`}
-                    onClick={() => deleteSolve(solve.id)}
-                    style={{
-                      flexShrink: 0,
-                      color: "#ff9066",
-                    }}
-                  >
-                    <Trash2 size={17} />
-                  </button>
+          <div className="solve-list">
+            {solves.map((solve, index) => (
+              <div className="solve-row" key={solve.id}>
+                <div className="solve-number">
+                  <span>#{solves.length - index}</span>
+                  <small>
+                    {new Date(solve.timestamp).toLocaleDateString()}
+                  </small>
                 </div>
-              ))}
-            </div>
-          </>
+
+                <strong className="solve-time">
+                  {formatTime(solve.timeMs)}
+                </strong>
+
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label={`Delete solve ${solves.length - index}`}
+                  onClick={() => deleteSolve(solve.id)}
+                >
+                  <Trash2 size={17} />
+                </button>
+              </div>
+            ))}
+          </div>
         )}
       </section>
 
@@ -668,4 +585,4 @@ function App() {
 }
 
 export default App;
-    
+      
