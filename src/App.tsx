@@ -1,5 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
+import { randomScrambleForEvent } from "cubing/scramble";
 import {
   Timer,
   BarChart3,
@@ -10,6 +11,8 @@ import {
   RotateCcw,
   X,
   Trash2,
+  Copy,
+  Check,
 } from "lucide-react";
 
 type TimerPhase = "idle" | "holding" | "ready" | "running";
@@ -21,6 +24,7 @@ type Solve = {
 };
 
 const SOLVES_KEY = "arctime-solves";
+const SCRAMBLE_HISTORY_KEY = "arctime-scramble-history";
 
 function formatTime(milliseconds: number) {
   const totalSeconds = milliseconds / 1000;
@@ -69,22 +73,38 @@ function readSolves(): Solve[] {
   }
 }
 
+function readScrambleHistory(): string[] {
+  try {
+    const saved = localStorage.getItem(SCRAMBLE_HISTORY_KEY);
+    if (!saved) return [];
+
+    const parsed: unknown = JSON.parse(saved);
+
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed.filter(
+      (item): item is string => typeof item === "string"
+    ).slice(0, 50);
+  } catch {
+    return [];
+  }
+}
+
 function calculateAverage(solves: Solve[], count: number) {
   if (solves.length < count) return null;
 
   const recent = solves.slice(0, count);
   const times = recent.map((solve) => solve.timeMs).sort((a, b) => a - b);
-
   const middle = times.slice(1, -1);
-  const average = middle.reduce((sum, time) => sum + time, 0) / middle.length;
 
-  return average;
+  return middle.reduce((sum, time) => sum + time, 0) / middle.length;
 }
 
 function App() {
   const [elapsed, setElapsed] = useState(0);
   const [phase, setPhaseState] = useState<TimerPhase>("idle");
   const [settingsOpen, setSettingsOpen] = useState(false);
+
   const [solves, setSolves] = useState<Solve[]>(readSolves);
 
   const [buttonWidth, setButtonWidth] = useState(() =>
@@ -94,6 +114,15 @@ function App() {
   const [buttonHeight, setButtonHeight] = useState(() =>
     readSetting("arctime-button-height", 100)
   );
+
+  const [scramble, setScramble] = useState("");
+  const [scrambleHistory, setScrambleHistory] = useState<string[]>(
+    readScrambleHistory
+  );
+  const [scrambleLoading, setScrambleLoading] = useState(false);
+  const [scrambleError, setScrambleError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const phaseRef = useRef<TimerPhase>("idle");
   const startedAt = useRef(0);
@@ -111,6 +140,79 @@ function App() {
       holdTimeout.current = null;
     }
   };
+
+  // SCRAMBLE ENGINE
+
+  const generateScramble = async () => {
+    if (scrambleLoading) return;
+
+    setScrambleLoading(true);
+    setScrambleError("");
+    setCopied(false);
+
+    try {
+      const result = await randomScrambleForEvent("333");
+      const newScramble = result.toString();
+
+      setScramble(newScramble);
+
+      setScrambleHistory((current) => [
+        newScramble,
+        ...current.filter((item) => item !== newScramble),
+      ].slice(0, 50));
+    } catch (error) {
+      console.error("Scramble generation failed:", error);
+      setScrambleError("Couldn't generate a scramble. Please try again.");
+    } finally {
+      setScrambleLoading(false);
+    }
+  };
+
+  const copyScramble = async () => {
+    if (!scramble) return;
+
+    try {
+      await navigator.clipboard.writeText(scramble);
+      setCopied(true);
+
+      window.setTimeout(() => {
+        setCopied(false);
+      }, 1800);
+    } catch {
+      setScrambleError("Clipboard access failed. Please copy the text manually.");
+    }
+  };
+
+  const loadOldScramble = (oldScramble: string) => {
+    setScramble(oldScramble);
+    setHistoryOpen(false);
+    setCopied(false);
+  };
+
+  const clearScrambleHistory = () => {
+    if (scrambleHistory.length === 0) return;
+
+    if (window.confirm("Clear all scramble history?")) {
+      setScrambleHistory([]);
+    }
+  };
+
+  useEffect(() => {
+    void generateScramble();
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SCRAMBLE_HISTORY_KEY,
+        JSON.stringify(scrambleHistory)
+      );
+    } catch {
+      console.error("Could not save scramble history.");
+    }
+  }, [scrambleHistory]);
+
+  // TIMER
 
   const startTimer = () => {
     clearHold();
@@ -192,14 +294,12 @@ function App() {
   const clearSession = () => {
     if (solves.length === 0) return;
 
-    const confirmed = window.confirm(
-      "Delete all recorded solves? This cannot be undone."
-    );
-
-    if (confirmed) {
+    if (window.confirm("Delete all recorded solves? This cannot be undone.")) {
       setSolves([]);
     }
   };
+
+  // TIMER ANIMATION
 
   useEffect(() => {
     if (phase !== "running") return;
@@ -217,6 +317,8 @@ function App() {
       }
     };
   }, [phase]);
+
+  // KEYBOARD CONTROLS
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -253,6 +355,8 @@ function App() {
     };
   }, []);
 
+  // LOCAL STORAGE
+
   useEffect(() => {
     try {
       localStorage.setItem(SOLVES_KEY, JSON.stringify(solves));
@@ -269,6 +373,8 @@ function App() {
       console.error("ARCTIME could not save timer settings.");
     }
   }, [buttonWidth, buttonHeight]);
+
+  // STATISTICS
 
   const bestTime =
     solves.length > 0
@@ -401,11 +507,7 @@ function App() {
           </span>
         </div>
 
-        <div
-          className={`timer-display ${
-            phase === "running" ? "is-running" : ""
-          }`}
-        >
+        <div className={`timer-display ${phase === "running" ? "is-running" : ""}`}>
           {formatTime(elapsed)}
         </div>
 
@@ -449,6 +551,8 @@ function App() {
         </div>
       </section>
 
+      {/* SCRAMBLE ENGINE */}
+
       <section className="scramble-card">
         <div className="section-heading">
           <div>
@@ -460,22 +564,100 @@ function App() {
             className="icon-button"
             type="button"
             aria-label="Generate another scramble"
-            disabled
-            title="Scramble generation coming soon"
+            onClick={generateScramble}
+            disabled={scrambleLoading}
           >
             <Shuffle size={19} />
           </button>
         </div>
 
-        <p className="scramble-text">
-          R U R' U' F2 L D2 R2 U2 F' L2
-        </p>
+        <div className="scramble-display">
+          {scrambleLoading ? (
+            <p className="scramble-text">Generating scramble...</p>
+          ) : scramble ? (
+            <p className="scramble-text">{scramble}</p>
+          ) : (
+            <p className="scramble-text">Preparing your first scramble...</p>
+          )}
+        </div>
+
+        {scrambleError && (
+          <p className="scramble-error">{scrambleError}</p>
+        )}
+
+        <div className="scramble-controls">
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={copyScramble}
+            disabled={!scramble || scrambleLoading}
+          >
+            {copied ? <Check size={17} /> : <Copy size={17} />}
+            {copied ? "Copied!" : "Copy scramble"}
+          </button>
+
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={generateScramble}
+            disabled={scrambleLoading}
+          >
+            <Shuffle size={17} />
+            {scrambleLoading ? "Generating..." : "New scramble"}
+          </button>
+        </div>
 
         <div className="scramble-footer">
-          <span>DEMO SCRAMBLE</span>
-          <span>3×3×3</span>
+          <span>RANDOM-STATE 3×3</span>
+          <span>{scramble ? "READY" : "LOADING"}</span>
         </div>
+
+        <div className="scramble-history-toggle">
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={() => setHistoryOpen(!historyOpen)}
+          >
+            <History size={17} />
+            {historyOpen ? "Hide history" : `Scramble history (${scrambleHistory.length})`}
+          </button>
+        </div>
+
+        {historyOpen && (
+          <div className="scramble-history-list">
+            <div className="history-heading">
+              <strong>Previous scrambles</strong>
+
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="Clear scramble history"
+                onClick={clearScrambleHistory}
+              >
+                <Trash2 size={17} />
+              </button>
+            </div>
+
+            {scrambleHistory.length === 0 ? (
+              <p>No previous scrambles yet.</p>
+            ) : (
+              scrambleHistory.map((item, index) => (
+                <button
+                  className="old-scramble"
+                  type="button"
+                  key={`${item}-${index}`}
+                  onClick={() => loadOldScramble(item)}
+                >
+                  <span>#{scrambleHistory.length - index}</span>
+                  <span>{item}</span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
       </section>
+
+      {/* STATISTICS */}
 
       <section className="stats-section">
         <div className="section-heading">
@@ -517,6 +699,8 @@ function App() {
           ))}
         </div>
       </section>
+
+      {/* SOLVE HISTORY */}
 
       <section className="history-section">
         <div className="section-heading">
@@ -578,11 +762,11 @@ function App() {
 
       <footer className="app-footer">
         <span>❄ ARCTIME</span>
-        <span>VERSION 0.2.0</span>
+        <span>VERSION 0.3.0</span>
       </footer>
     </main>
   );
 }
 
 export default App;
-      
+  
