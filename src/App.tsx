@@ -8,41 +8,125 @@ import {
   Shuffle,
   Trophy,
   RotateCcw,
+  X,
 } from "lucide-react";
 
+type TimerPhase = "idle" | "holding" | "ready" | "running";
+
 function formatTime(milliseconds: number) {
-  const seconds = milliseconds / 1000;
-  return seconds.toFixed(2);
+  const totalSeconds = milliseconds / 1000;
+
+  if (totalSeconds >= 60) {
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = (totalSeconds % 60).toFixed(2);
+    return `${minutes}:${seconds.padStart(5, "0")}`;
+  }
+
+  return totalSeconds.toFixed(2);
+}
+
+function readSetting(key: string, fallback: number) {
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved === null) return fallback;
+
+    const value = Number(saved);
+    return Number.isFinite(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 function App() {
   const [elapsed, setElapsed] = useState(0);
-  const [running, setRunning] = useState(false);
+  const [phase, setPhaseState] = useState<TimerPhase>("idle");
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const [buttonWidth, setButtonWidth] = useState(() =>
+    readSetting("arctime-button-width", 100)
+  );
+
+  const [buttonHeight, setButtonHeight] = useState(() =>
+    readSetting("arctime-button-height", 100)
+  );
+
+  const phaseRef = useRef<TimerPhase>("idle");
   const startedAt = useRef(0);
+  const holdTimeout = useRef<number | null>(null);
   const animationFrame = useRef<number | null>(null);
 
-  const startTimer = () => {
-    if (running) return;
+  const setPhase = (next: TimerPhase) => {
+    phaseRef.current = next;
+    setPhaseState(next);
+  };
 
-    startedAt.current = performance.now() - elapsed;
-    setRunning(true);
+  const clearHold = () => {
+    if (holdTimeout.current !== null) {
+      window.clearTimeout(holdTimeout.current);
+      holdTimeout.current = null;
+    }
+  };
+
+  const startTimer = () => {
+    clearHold();
+    setElapsed(0);
+    startedAt.current = performance.now();
+    setPhase("running");
   };
 
   const stopTimer = () => {
-    if (!running) return;
+    if (phaseRef.current !== "running") return;
 
     setElapsed(performance.now() - startedAt.current);
-    setRunning(false);
+    setPhase("idle");
+  };
+
+  const beginHold = () => {
+    if (phaseRef.current === "running") {
+      stopTimer();
+      return;
+    }
+
+    if (phaseRef.current !== "idle") return;
+
+    setPhase("holding");
+
+    holdTimeout.current = window.setTimeout(() => {
+      if (phaseRef.current === "holding") {
+        setPhase("ready");
+      }
+    }, 350);
+  };
+
+  const finishHold = () => {
+    clearHold();
+
+    if (phaseRef.current === "ready") {
+      startTimer();
+    } else if (phaseRef.current === "holding") {
+      setPhase("idle");
+    }
+  };
+
+  const cancelHold = () => {
+    clearHold();
+
+    if (
+      phaseRef.current === "holding" ||
+      phaseRef.current === "ready"
+    ) {
+      setPhase("idle");
+    }
   };
 
   const resetTimer = () => {
-    setRunning(false);
+    clearHold();
+    setPhase("idle");
     setElapsed(0);
   };
 
   useEffect(() => {
-    if (!running) return;
+    if (phase !== "running") return;
 
     const update = () => {
       setElapsed(performance.now() - startedAt.current);
@@ -56,7 +140,7 @@ function App() {
         cancelAnimationFrame(animationFrame.current);
       }
     };
-  }, [running]);
+  }, [phase]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -73,20 +157,36 @@ function App() {
       }
 
       event.preventDefault();
+      beginHold();
+    };
 
-      if (running) {
-        stopTimer();
-      } else {
-        startTimer();
-      }
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.code !== "Space") return;
+      event.preventDefault();
+      finishHold();
     };
 
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
 
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+      clearHold();
     };
-  }, [running, elapsed]);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("arctime-button-width", String(buttonWidth));
+    localStorage.setItem("arctime-button-height", String(buttonHeight));
+  }, [buttonWidth, buttonHeight]);
+
+  const buttonLabel = {
+    idle: "HOLD TO START",
+    holding: "KEEP HOLDING...",
+    ready: "RELEASE TO START",
+    running: "TAP TO STOP",
+  }[phase];
 
   return (
     <main className="app-shell">
@@ -101,12 +201,76 @@ function App() {
 
         <button
           className="icon-button"
-          aria-label="Settings"
+          aria-label="Timer settings"
           type="button"
+          onClick={() => setSettingsOpen(!settingsOpen)}
         >
           <Settings size={21} />
         </button>
       </header>
+
+      {settingsOpen && (
+        <section className="timer-settings">
+          <div className="settings-heading">
+            <div>
+              <span className="eyebrow">PERSONALIZATION</span>
+              <h3>Timer Button Settings</h3>
+            </div>
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Close settings"
+              onClick={() => setSettingsOpen(false)}
+            >
+              <X size={19} />
+            </button>
+          </div>
+
+          <label className="setting-control">
+            <span>
+              Button width <strong>{buttonWidth}%</strong>
+            </span>
+            <input
+              type="range"
+              min="50"
+              max="100"
+              step="5"
+              value={buttonWidth}
+              onChange={(event) =>
+                setButtonWidth(Number(event.target.value))
+              }
+            />
+          </label>
+
+          <label className="setting-control">
+            <span>
+              Button height <strong>{buttonHeight}px</strong>
+            </span>
+            <input
+              type="range"
+              min="64"
+              max="180"
+              step="4"
+              value={buttonHeight}
+              onChange={(event) =>
+                setButtonHeight(Number(event.target.value))
+              }
+            />
+          </label>
+
+          <button
+            className="secondary-button settings-reset"
+            type="button"
+            onClick={() => {
+              setButtonWidth(100);
+              setButtonHeight(100);
+            }}
+          >
+            <RotateCcw size={16} />
+            Reset button size
+          </button>
+        </section>
+      )}
 
       <section className="welcome-section">
         <div>
@@ -125,27 +289,50 @@ function App() {
         <div className="timer-heading">
           <span>
             <Timer size={16} />
-            {running ? "TIMER RUNNING" : "CURRENT TIME"}
+            {phase === "running" ? "TIMER RUNNING" : "CURRENT TIME"}
           </span>
           <span className="timer-status">
-            {running ? "LIVE" : "READY"}
+            {phase === "ready"
+              ? "READY!"
+              : phase === "holding"
+                ? "HOLD"
+                : phase === "running"
+                  ? "LIVE"
+                  : "IDLE"}
           </span>
         </div>
 
-        <button
-          type="button"
-          className={`timer-display ${running ? "is-running" : ""}`}
-          onClick={running ? stopTimer : startTimer}
-          aria-label={running ? "Stop timer" : "Start timer"}
-        >
+        <div className={`timer-display ${phase === "running" ? "is-running" : ""}`}>
           {formatTime(elapsed)}
-        </button>
+        </div>
 
         <p className="timer-instruction">
-          {running
-            ? "TAP TO STOP"
-            : "TAP TO START · SPACEBAR ON PC"}
+          {phase === "running"
+            ? "TAP BUTTON TO STOP"
+            : "HOLD THE BUTTON UNTIL GREEN, THEN RELEASE"}
         </p>
+
+        <div className="start-button-wrap">
+          <button
+            type="button"
+            className={`hold-start-button phase-${phase}`}
+            style={{
+              width: `${buttonWidth}%`,
+              height: `${buttonHeight}px`,
+            }}
+            onPointerDown={(event) => {
+              event.preventDefault();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              beginHold();
+            }}
+            onPointerUp={finishHold}
+            onPointerCancel={cancelHold}
+            onContextMenu={(event) => event.preventDefault()}
+            aria-label={buttonLabel}
+          >
+            {buttonLabel}
+          </button>
+        </div>
 
         <div className="timer-actions">
           <button
@@ -155,14 +342,6 @@ function App() {
           >
             <RotateCcw size={17} />
             Reset
-          </button>
-
-          <button
-            className="primary-button"
-            type="button"
-            onClick={running ? stopTimer : startTimer}
-          >
-            {running ? "Stop" : "Start"}
           </button>
         </div>
       </section>
@@ -201,34 +380,25 @@ function App() {
             <span className="eyebrow">YOUR PERFORMANCE</span>
             <h3>Statistics</h3>
           </div>
-
           <BarChart3 size={21} />
         </div>
 
         <div className="stats-grid">
-          <div className="stat-card">
-            <span>AO5</span>
-            <strong>--</strong>
-            <small>Average of 5</small>
-          </div>
-
-          <div className="stat-card">
-            <span>AO12</span>
-            <strong>--</strong>
-            <small>Average of 12</small>
-          </div>
-
-          <div className="stat-card">
-            <span>BEST</span>
-            <strong>--</strong>
-            <small>Personal best</small>
-          </div>
-
-          <div className="stat-card">
-            <span>SOLVES</span>
-            <strong>0</strong>
-            <small>Total recorded</small>
-          </div>
+          {["AO5", "AO12", "BEST", "SOLVES"].map((item) => (
+            <div className="stat-card" key={item}>
+              <span>{item}</span>
+              <strong>{item === "SOLVES" ? "0" : "--"}</strong>
+              <small>
+                {item === "SOLVES"
+                  ? "Total recorded"
+                  : item === "BEST"
+                    ? "Personal best"
+                    : item === "AO5"
+                      ? "Average of 5"
+                      : "Average of 12"}
+              </small>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -238,7 +408,6 @@ function App() {
             <span className="eyebrow">SESSION</span>
             <h3>Recent solves</h3>
           </div>
-
           <History size={21} />
         </div>
 
@@ -258,4 +427,4 @@ function App() {
 }
 
 export default App;
-        
+    
