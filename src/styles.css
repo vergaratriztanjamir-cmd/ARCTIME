@@ -20,7 +20,6 @@
 
   --accent: #66d9ff;
   --accent-secondary: #a78bfa;
-
   --success: #54e6a5;
 
   --radius: 20px;
@@ -101,7 +100,11 @@ button:disabled {
   height: 43px;
   border-radius: 14px;
   color: #07111e;
-  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+  background: linear-gradient(
+    135deg,
+    var(--accent),
+    var(--accent-secondary)
+  );
   font-weight: 900;
   font-size: 23px;
 }
@@ -181,7 +184,10 @@ button:disabled {
   font-size: 13px;
 }
 
+/* TIMER */
+
 .timer-card {
+  overflow: hidden;
   padding: 22px 16px;
   border: 1px solid rgba(102, 217, 255, 0.2);
   border-radius: 24px;
@@ -228,8 +234,8 @@ button:disabled {
   font-weight: 800;
   letter-spacing: -5px;
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  touch-action: manipulation;
+  cursor: default;
+  user-select: none;
 }
 
 .timer-display.is-running {
@@ -238,15 +244,89 @@ button:disabled {
 
 .timer-instruction {
   margin: 0 0 25px;
+  padding: 0 8px;
   color: var(--muted);
   font-size: 10px;
   letter-spacing: 1.3px;
+  line-height: 1.7;
+}
+
+/* HOLD-TO-START BUTTON */
+
+.start-button-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 24px 0 18px;
+}
+
+.hold-start-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 16px;
+  border: 1px solid rgba(102, 217, 255, 0.3);
+  border-radius: 22px;
+  color: #07111e;
+  background: linear-gradient(
+    135deg,
+    var(--accent),
+    #a5eaff
+  );
+  font-size: clamp(13px, 4vw, 17px);
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.hold-start-button.phase-holding {
+  color: #fff;
+  background: #263b55;
+  border-color: var(--accent);
+  transform: scale(0.98);
+}
+
+.hold-start-button.phase-ready {
+  color: #052719;
+  background: #54e6a5;
+  border-color: #54e6a5;
+  box-shadow: 0 0 30px rgba(84, 230, 165, 0.3);
+}
+
+.hold-start-button.phase-running {
+  color: #07111e;
+  background: linear-gradient(
+    135deg,
+    #ffbd66,
+    #ff9066
+  );
+  border-color: #ffbd66;
+}
+
+.hold-start-button:active {
+  transform: scale(0.98);
 }
 
 .timer-actions {
   display: flex;
-  gap: 10px;
+  justify-content: center;
+  align-items: center;
+  margin-top: 10px;
 }
+
+/* BUTTONS */
 
 .primary-button,
 .secondary-button {
@@ -267,7 +347,11 @@ button:disabled {
   flex: 1;
   border: 0;
   color: #07111e;
-  background: linear-gradient(110deg, var(--accent), #a5eaff);
+  background: linear-gradient(
+    110deg,
+    var(--accent),
+    #a5eaff
+  );
 }
 
 .secondary-button {
@@ -275,6 +359,66 @@ button:disabled {
   color: var(--text);
   background: var(--surface-light);
 }
+
+/* TIMER SETTINGS */
+
+.timer-settings {
+  margin: -18px 0 28px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.2);
+}
+
+.settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.settings-heading h3 {
+  margin: 7px 0 0;
+  font-size: 19px;
+}
+
+.setting-control {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  margin: 22px 0;
+}
+
+.setting-control span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.setting-control strong {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.setting-control input {
+  width: 100%;
+  height: 30px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.settings-reset {
+  width: 100%;
+  margin-top: 10px;
+}
+
+/* SCRAMBLE */
 
 .scramble-card,
 .stat-card,
@@ -323,6 +467,8 @@ button:disabled {
   letter-spacing: 1px;
 }
 
+/* STATISTICS */
+
 .stats-section,
 .history-section {
   margin-top: 28px;
@@ -358,6 +504,8 @@ button:disabled {
   font-size: 10px;
 }
 
+/* SOLVE HISTORY */
+
 .empty-history {
   display: flex;
   align-items: center;
@@ -380,6 +528,8 @@ button:disabled {
   font-size: 11px;
 }
 
+/* FOOTER */
+
 .app-footer {
   display: flex;
   justify-content: space-between;
@@ -391,7 +541,39 @@ button:disabled {
   letter-spacing: 1px;
 }
 
-/* Tablet */
+/* MOBILE */
+
+@media (max-width: 599px) {
+  .app-shell {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .topbar {
+    margin-bottom: 28px;
+  }
+
+  .timer-card {
+    padding: 20px 12px;
+  }
+
+  .timer-display {
+    font-size: clamp(54px, 17vw, 82px);
+    letter-spacing: -3px;
+    margin-top: 35px;
+    margin-bottom: 16px;
+  }
+
+  .hold-start-button {
+    border-radius: 20px;
+  }
+
+  .timer-settings {
+    padding: 17px;
+  }
+}
+
+/* TABLET */
 
 @media (min-width: 600px) {
   .app-shell {
@@ -408,7 +590,7 @@ button:disabled {
   }
 }
 
-/* Desktop */
+/* DESKTOP */
 
 @media (min-width: 900px) {
   .app-shell {
@@ -428,7 +610,7 @@ button:disabled {
   }
 }
 
-/* Accessibility */
+/* ACCESSIBILITY */
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -438,5 +620,8 @@ button:disabled {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+
+  .hold-start-button {
+    transition: none;
   }
-  
+}
